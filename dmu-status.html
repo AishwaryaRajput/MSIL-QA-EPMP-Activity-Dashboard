@@ -2779,5 +2779,8 @@ scan();setTimeout(scan,300);new MutationObserver(scan).observe(document.querySel
 })();
 
 </script>
+<!-- ms-table-filter --><script>(function(){var q;try{q=new URLSearchParams(location.search)}catch(e){return}if(q.get("only")!=="table"||!q.get("msm"))return;
+function go(){try{var tabs=(PAGECFG.tabs||[]),l=q.get("mstab"),i=+q.get("mstabi"),t=null;for(var k=0;k<tabs.length;k++)if(tabs[k].label===l)t=tabs[k];if(!t&&tabs[i])t=tabs[i];if(t)S.cat=t.k;S.metric=q.get("msm");S.t.page=0;render()}catch(e){}}
+if(document.readyState==="complete")setTimeout(go,0);else addEventListener("load",function(){setTimeout(go,0)})})()</script>
 </body>
 </html>
