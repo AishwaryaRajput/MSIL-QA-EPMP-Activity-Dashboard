@@ -1798,6 +1798,8 @@ button.sg.sel{box-shadow:0 0 0 2px currentColor}
 /* Client, Dec 31: the summary below the schedule on the Management Summary page */
 #ms-root{margin-top:4px}
 .ms-none{padding:18px;color:var(--subtle);background:#fff;border:1px solid var(--line,#E5E7EB);border-radius:12px}
+/* Client, Dec 31: every card says which trial it belongs to, next to its name */
+.c-t h3 .c-tf{margin:0 0 0 8px;vertical-align:3px;font-size:10.5px;letter-spacing:.04em;white-space:nowrap}
 </style>
 </head>
 <body style="margin:0">
@@ -3396,7 +3398,7 @@ if(document.readyState==="complete")setTimeout(go,0);else addEventListener("load
       : `<button type="button" class="c-x" data-open="${esc(key)}" aria-expanded="false" aria-label="Expand ${esc(p.n)}" title="Expand: KPIs and the part-wise table">${svg('exp')}</button>`
     const tag = open ? `<span class="x-tag">Expanded</span>` : ''
     const where = open ? `<span>${esc(TNAME[p.t] || p.t)}${SF().model && SF().model.length ? ' · ' + esc(SF().model.join(', ')) : ''}</span>` : ''
-    return `<header class="c-h"><div class="c-t">${open ? `<div class="x-ttl">${tag}<h3>${esc(p.n)}</h3>${where}</div>` : `<h3>${esc(p.n)}</h3>`}<p>${meta ? `<span>${meta}</span>` : ''}${flag}</p></div><div class="c-a">${pinB}${xB}</div></header>`
+    return `<header class="c-h"><div class="c-t">${open ? `<div class="x-ttl">${tag}<h3>${esc(p.n)}</h3>${where}</div>` : `<h3>${esc(p.n)}<span class="c-tr c-tf ${TCLS[p.t]}" title="${esc(TNAME[p.t] || p.t)}">${esc(p.t)}</span></h3>`}<p>${meta ? `<span>${meta}</span>` : ''}${flag}</p></div><div class="c-a">${pinB}${xB}</div></header>`
   }
   const short = (l) => l.replace(/\b(count|cases|parts?)\b/gi, '').replace(/\s+/g, ' ').trim()
   function tabsHtml(p, ti) {
@@ -3486,7 +3488,7 @@ if(document.readyState==="complete")setTimeout(go,0);else addEventListener("load
     }
     const pins = V.pins.map((f) => P.find((p) => p.f === f)).filter(Boolean)
     html += `<section class="card ms-pins" aria-labelledby="ms-pin-h"><div class="t-h"><div><h2 id="ms-pin-h"><span class="pin-i" aria-hidden="true">${svg('pin', true)}</span>Pinned</h2><p>${pins.length ? 'Your activities, across all trials · only you see your pins' : 'Pin an activity with its pin button to keep it here, at the top'}</p></div></div>` +
-      (pins.length ? `<div class="ms-grid">${pins.map((p) => { const c = card(p, F, 'p'); draws.push(...c.draw); return c.html.replace('<div class="c-t">', `<div class="c-t"><span class="c-tr ${TCLS[p.t]}">${esc(TNAME[p.t] || p.t)}</span>`) }).join('')}</div>` : '') + `</section>`
+      (pins.length ? `<div class="ms-grid">${pins.map((p) => { const c = card(p, F, 'p'); draws.push(...c.draw); return c.html }).join('')}</div>` : '') + `</section>`
     for (const [k, l] of TRIALS) {
       const list = P.filter((p) => p.t === k)
       const more = !!V.more[k]
@@ -3542,7 +3544,7 @@ if(document.readyState==="complete")setTimeout(go,0);else addEventListener("load
     const c = card(p, SF(), pre)
     const idx = pre + '-' + sid(f) + '-'
     for (const [id, ch] of [...charts]) if (id.startsWith(idx)) { try { ch.destroy() } catch (e) {} charts.delete(id) }
-    el.outerHTML = pre === 'p' ? c.html.replace('<div class="c-t">', `<div class="c-t"><span class="c-tr ${TCLS[p.t]}">${esc(TNAME[p.t] || p.t)}</span>`) : c.html
+    el.outerHTML = c.html
     for (const [id, spec] of c.draw) drawChart(id, spec)
     const nel = document.querySelector(`#ms-root [data-card="${CSS.escape(key)}"]`); if (nel) tabArrows(nel)
   }
