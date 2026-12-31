@@ -1800,6 +1800,13 @@ button.sg.sel{box-shadow:0 0 0 2px currentColor}
 .ms-none{padding:18px;color:var(--subtle);background:#fff;border:1px solid var(--line,#E5E7EB);border-radius:12px}
 /* Client, Dec 31: every card says which trial it belongs to, next to its name */
 .c-t h3 .c-tf{margin:0 0 0 8px;vertical-align:3px;font-size:10.5px;letter-spacing:.04em;white-space:nowrap}
+/* Client, Dec 31: legend groups (SOR points) and clickable numbers under a pie */
+.gv-l li.lg-h{font-weight:700;color:var(--heading);margin-top:4px;cursor:default}
+.gv-l li.lg-h:first-child{margin-top:0}
+.gv-l li.lg-s{padding-left:10px}
+.gp[data-pm]{cursor:pointer}.gp[data-pm]:hover{background:#F2F6FF}.gp.sel{outline:2px solid #3E7BFA}
+.gv-h.pk{inset:14%}
+.gv-l li.lg-h i{visibility:hidden}
 </style>
 </head>
 <body style="margin:0">
@@ -3252,8 +3259,9 @@ if(document.readyState==="complete")setTimeout(go,0);else addEventListener("load
   }
   // Client, Dec 30: every part of a chart (slice, legend line, bar, number) opens the card with its table filtered to it
   let CUR = null   // { key, ti }: the card and tab being drawn
-  const pick = (x) => (CUR && x && x.t && x.t[0] ? ` data-pk="${esc(CUR.key)}" data-pt="${CUR.ti}" data-pm="${esc(x.t[0])}" data-pl="${esc(x.t[1])}" tabindex="0" role="button"` : '')
-  const selCls = (x) => (V.flt && CUR && V.flt.key === CUR.key && V.flt.ti === CUR.ti && x && x.t && V.flt.m === x.t[0] ? ' sel' : '')
+  const tiOf = (x) => (x && x.ti != null ? x.ti : CUR && CUR.ti)
+  const pick = (x) => (CUR && x && x.t && x.t[0] ? ` data-pk="${esc(CUR.key)}" data-pt="${tiOf(x)}" data-pm="${esc(x.t[0])}" data-pl="${esc(x.t[1])}" tabindex="0" role="button"` : '')
+  const selCls = (x) => (V.flt && CUR && V.flt.key === CUR.key && V.flt.ti === tiOf(x) && x && x.t && V.flt.m === x.t[0] ? ' sel' : '')
   const uTag = (u) => `<span class="u-tag u-${esc(u.replace(/\W+/g, ''))}" title="These numbers count ${esc(u)}">${esc(UNAME(u))}</span>`
   function tilesHtml(p, tab, keep, F, cap) {
     const list = tab.tiles.map((t) => ({ t, v: val(tab, t[0], keep, F), u: unitOf(t, tab) }))
@@ -3270,12 +3278,109 @@ if(document.readyState==="complete")setTimeout(go,0);else addEventListener("load
     const units = [...new Set(nums.map((x) => x.u))]
     // the activity's own total of parts: a pie made by adding up slices may not come to more than that
     const t0 = p.tabs[0], tt = t0.tiles.find(totalTile), cap = tt ? val(t0, tt[0], keep, F) : null
-    const groups = units.map((u) => unitSpec(nums.filter((x) => x.u === u), u, u === 'parts' && isNum(cap) ? cap : null))
+    const ov = OVR[p.n] && OVR[p.n][tab.l]
+    if (ov) {
+      const get = (rx, tl) => { const ti = tl ? p.tabs.findIndex((t) => t.l === tl) : p.tabs.indexOf(tab); const t = p.tabs[ti]; if (!t) return null
+        const x = t.tiles.find((y) => rx.test(y[1])); if (!x) return null; const v = val(t, x[0], keep, F); return isNum(v) ? { t: x, v, ti, u: unitOf(x, t) } : null }
+      const made = (l, v, tone) => ({ t: ['', l, tone || 'tot'], v: Math.max(0, Math.round(v * 100) / 100) })
+      const gs = ov(get, made, p.tabs.indexOf(tab))
+      if (gs && gs.length) { const out = gs.map((g) => pieOf(g)); out[out.length - 1].pcts = pcts; return { groups: out, pcts, mixed: out.length > 1 } }
+    }
+    const groups = units.map((u) => unitSpec(nums.filter((x) => x.u === u), u, u === 'parts' && isNum(cap) ? cap : null, KEEP.has(p.n)))
     if (!groups.length) groups.push(unitSpec([], 'parts'))
     groups[groups.length - 1].pcts = pcts
     return { groups, pcts, mixed: groups.length > 1 }
   }
-  function unitSpec(nums, unit, cap) {
+  // Client, Dec 31: every chart is a pie. Part Drawing, Spec Meeting and OT Status stay as they were (the client is happy).
+  const KEEP = new Set(['Parts Drawing Confirmation', 'Spec Meeting Confirmation', 'OT Status'])
+  // a pie from a breakdown: { unit, centre (a tile; none = the slices' sum, named by label), slices, extra (numbers under it) }
+  function pieOf(g) {
+    const parts = g.slices.filter(Boolean), sum = Math.round(parts.reduce((a, x) => a + x.v, 0) * 100) / 100
+    const tot = g.centre || { t: ['', g.label || 'Total', 'tot', g.unit], v: sum, sum: true }
+    return { parts, tot, pcts: [], colors: g.colors || colorsFor(parts), pie: true, unit: g.unit, extra: (g.extra || []).filter(Boolean), lgroups: g.groups }
+  }
+  const rn = (x, l, tone) => ({ ...x, t: [x.t[0], l, tone || x.t[2], x.t[3]] })
+  const sm = (xs) => Math.round(xs.reduce((a, x) => a + x.v, 0) * 100) / 100
+  // Client, Dec 31 — the breakdowns the client asked for (activity → tab → pies). get(pattern, tab) reads a tile;
+  // made() is a slice worked out from tiles (it is not a tile, so it does not filter the table)
+  const OVR = {
+    'SOR Status': {
+      // parts: Not Applicable / Review Completed / Review In Progress; points: Agreed (As Is, Alt Control) + Disagreed
+      // (Cost Up, Vendor Denial, Not Feasible) + Not Applicable = the whole
+      'Summary': (get, made) => {
+        const tp = get(/^total number of parts/i), ap = get(/^sor applicable parts/i), rc = get(/^sor review completed/i), na = get(/^not applicable/i)
+        const oks = get(/ok as per sor/i, 'Agreed Breakup'), alt = get(/alternate control/i, 'Agreed Breakup')
+        const cu = get(/cost up/i, 'Disagreed Breakup'), vd = get(/vendor denial/i, 'Disagreed Breakup'), nf = get(/not feasible/i, 'Disagreed Breakup')
+        if (!tp || !ap || !rc || !oks || !alt || !cu || !vd || !nf || !na) return null
+        const pts = [rn(oks, 'As Is', 'ok'), rn(alt, 'Alt Control', 'ok'), rn(cu, 'Cost Up', 'bad'), rn(vd, 'Vendor Denial', 'bad'), rn(nf, 'Not Feasible', 'bad'), rn(na, 'Not Applicable', 'na')]
+        return [
+          { unit: 'parts', centre: tp, slices: [made('Not Applicable', tp.v - ap.v, 'na'), rn(rc, 'Review Completed', 'ok'), made('Review In Progress', ap.v - rc.v, 'tbc')] },
+          { unit: 'points', label: 'Total Points', slices: pts, colors: ['#22A06B', '#7FCDA6', '#E5484D', '#F08A4B', '#F2A7AD', '#B4BAC5'],
+            groups: [['Agreed', 0, 2, sm(pts.slice(0, 2))], ['Disagreed', 2, 5, sm(pts.slice(2, 5))], ['Not Applicable', 5, 6, na.v]] }]
+      },
+    },
+    'Newness & Mizenboshi': {
+      'Parts & Newness': (get, made) => {
+        const tp = get(/^total parts/i), ap = get(/^applicable parts/i), rk = [get(/rank 3/i), get(/rank 4/i), get(/rank 5/i)]
+        if (!tp || !ap) return null
+        const out = [{ unit: 'parts', centre: tp, slices: [rn(ap, 'Applicable', 'ok'), made('Not Applicable', tp.v - ap.v, 'na')] }]
+        if (rk.some(Boolean)) out.push({ unit: 'parts', label: 'Ranked', slices: rk })
+        return out
+      },
+      // the three statuses together are the whole (in the sample data the Total Points tile does not match them)
+      'Points Status': (get) => { const a = get(/^accepted/i), r = get(/^rejected/i), pr = get(/^pending/i); return a && r && pr ? [{ unit: 'points', label: 'Total Points', slices: [a, r, pr] }] : null },
+    },
+    'Newness Benchmarking': {
+      'Overall Summary': (get, made) => { const na = get(/^newness applicable/i), ba = get(/^benchmarking applicable/i); return na && ba ? [{ unit: 'parts', centre: na, slices: [rn(ba, 'Benchmarking Applicable', 'ok'), made('Benchmarking Not Applicable', na.v - ba.v, 'na')] }] : null },
+      // the reasons for newness around Newness Applicable (a part can have more than one reason)
+      'Applicability Breakup': (get, made, ti) => { const na = get(/^newness applicable/i); if (!na) return null
+        const t = MSDATA.pages.find((q) => q.n === 'Newness Benchmarking').tabs[ti]
+        return [{ unit: 'parts', centre: na, slices: t.tiles.filter((x) => x !== na.t).map((x) => get(new RegExp('^' + x[1].replace(/[^\w\s]/g, '.') + '$', 'i'))) }] },
+      // Agreed & Implemented + Agreed & Not Implemented + Disagreed = all observations
+      'Benchmarking Breakup': (get, made) => { const oc = get(/^observation count/i), ag = get(/observations agreed/i), im = get(/observations implemented/i), di = get(/observations disagreed/i), ba = get(/^benchmarking applicable/i)
+        if (!oc || !ag || !im || !di) return null
+        return [{ unit: 'observations', centre: oc, slices: [rn(im, 'Agreed & Implemented', 'ok'), made('Agreed & Not Implemented', ag.v - im.v, 'tbc'), rn(di, 'Disagreed', 'bad')], extra: [ba] }] },
+    },
+  }
+  // a pie for counts that are not one split of a whole: the largest number that most of the others add up to is the
+  // centre and those are its slices, the rest show as numbers under it; with no such number, all of them make the pie
+  // only a number that names a whole can be the centre (a "95–99%" count that happens to equal two others cannot)
+  const WHOLE = /(total|applicable|request|prepared|performed|\bdone\b|raised|count of|set parts|planned)/i
+  function forcePie(nums, unit) {
+    const pos = nums.filter((x) => x.v >= 0)
+    let best = null
+    for (const x of pos) {
+      if (!(x.v > 0) || !(totalTile(x.t) || WHOLE.test(x.t[1]))) continue
+      const o = pos.filter((y) => y !== x && y.v > 0 && y.v < x.v).slice(0, 12)
+      for (let m = 1; m < 1 << o.length; m++) {
+        if ((m & (m - 1)) === 0) continue
+        let t = 0; const S = []
+        for (let i = 0; i < o.length; i++) if (m & (1 << i)) { t += o[i].v; S.push(o[i]) }
+        if (Math.abs(t - x.v) < 0.01 && (!best || S.length > best.S.length || (S.length === best.S.length && x.v > best.x.v))) best = { x, S }
+      }
+    }
+    if (best) {
+      // Client, Dec 31: total parts always visible — the pie goes round Total Parts, with the parts outside the split as
+      // one more slice (Part Inspection: Done 254 + Pending 100 + Not Applicable 56 = 410); the split's own whole stays as a number
+      const TPt = unit === 'parts' && nums.find((y) => totalTile(y.t) && /\bparts?\b/i.test(y.t[1]) && y !== best.x && !best.S.includes(y) && y.v > best.x.v)
+      const sl = pos.filter((y) => best.S.includes(y))
+      if (TPt) return pieOf({ unit, centre: TPt, slices: [...sl, { t: ['', /applicable/i.test(best.x.t[1]) ? 'Not Applicable' : 'Other Parts', 'na'], v: Math.round((TPt.v - best.x.v) * 100) / 100 }], extra: nums.filter((y) => y !== TPt && !best.S.includes(y)) })
+      return pieOf({ unit, centre: best.x, slices: sl, extra: nums.filter((y) => y !== best.x && !best.S.includes(y)) })
+    }
+    // a total and the largest number under it: that number and the rest of the total (SOR Adherence: 347 of 410 parts →
+    // 347 SOR Applicable + 63 Not Applicable; Process Audit: 622 actual of 735 planned → 622 + 113 remaining)
+    const tots = pos.filter((x) => totalTile(x.t) || /planned/i.test(x.t[1])).sort((a, b) => b.v - a.v), T = tots[0]
+    if (T) {
+      const under = pos.filter((x) => x !== T && x.v <= T.v).sort((a, b) => b.v - a.v), x = under[0]
+      if (!x) return pieOf({ unit, centre: T, slices: [T] })
+      const rest = Math.round((T.v - x.v) * 100) / 100
+      const nm = /applicable/i.test(x.t[1]) ? 'Not Applicable' : 'Remaining'
+      const sl = rest > 0 ? [x, { t: ['', nm, 'na'], v: rest }] : [x]
+      return pieOf({ unit, centre: T, slices: sl, extra: nums.filter((y) => y !== T && y !== x) })
+    }
+    return pieOf({ unit, slices: pos, extra: nums.filter((y) => !pos.includes(y)) })
+  }
+  function unitSpec(nums, unit, cap, keepOld) {
     const pcts = []
     // the whole: a “Total …” tile, else the blue (total-coloured) tile when it is the largest count (Observations 606 of
     // Agreed 417 / Disagreed 189); a smaller blue tile is one of the slices (“New Tech & Design”, “ECN Case”)
@@ -3298,6 +3403,7 @@ if(document.readyState==="complete")setTimeout(go,0);else addEventListener("load
     const adds = parts.length >= 2 && parts.length <= 5 && (centre ? Math.abs(sum(parts) - centre.v) < 0.01 : !holds && !(cap != null && sum(parts) > cap + 0.01))
     // Client, Dec 30: every pie shows its total in the middle (the slices' sum when there is no total tile)
     const whole = centre || (adds ? { t: ['', 'Total', 'tot', unit], v: sum(parts), sum: true } : null)
+    if (!adds && !keepOld && nums.length) return forcePie(nums, unit)
     return { parts, tot: whole, pcts, colors: colorsFor(parts), pie: adds, unit }
   }
   function listHtml(spec) {
@@ -3322,9 +3428,11 @@ if(document.readyState==="complete")setTimeout(go,0);else addEventListener("load
   }
   function oneGraph(id, spec, small) {
     if (!spec.pie) return barsHtml(spec)
-    const centre = spec.tot ? `<b>${fmt(spec.tot.v)}</b><small>${esc(spec.tot.sum ? 'Total' : lab(spec.tot.t[1]))}</small>` : ''
-    const legend = spec.parts.map((x, i) => `<li class="${selCls(x).trim()}"${pick(x)}><i style="background:${spec.colors[i]}"></i><span title="${esc(x.t[1])}">${esc(lab(x.t[1]))}</span><b>${fmt(x.v)}</b></li>`).join('')
-    const chips = spec.pcts.map((x) => `<span class="gp"><small title="${esc(x.t[1])}">${esc(lab(x.t[1]))}</small><b>${fmt(x.v)}</b></span>`).join('')
+    const centre = spec.tot ? `<b>${fmt(spec.tot.v)}</b><small>${esc(spec.tot.sum ? spec.tot.t[1] : lab(spec.tot.t[1]))}</small>` : ''
+    const head = (i) => (spec.lgroups || []).filter((g) => g[1] === i).map((g) => `<li class="lg-h"><i aria-hidden="true"></i><span>${esc(g[0])}</span><b>${fmt(g[3])}</b></li>`).join('')
+    const legend = spec.parts.map((x, i) => head(i) + `<li class="${((spec.lgroups ? 'lg-s ' : '') + selCls(x)).trim()}"${pick(x)}><i style="background:${spec.colors[i]}"></i><span title="${esc(x.t[1])}">${esc(lab(x.t[1]))}</span><b>${fmt(x.v)}</b></li>`).join('')
+    const chips = (spec.extra || []).map((x) => `<span class="gp${selCls(x)}"${pick(x)}><small title="${esc(x.t[1])}">${esc(lab(x.t[1]))}</small><b>${fmt(x.v)}</b></span>`).join('') +
+      spec.pcts.map((x) => `<span class="gp"><small title="${esc(x.t[1])}">${esc(lab(x.t[1]))}</small><b>${fmt(x.v)}</b></span>`).join('')
     const cIn = spec.tot && !spec.tot.sum ? pick(spec.tot) : ''
     return `<div class="gv${small ? ' sm' : ''}"><div class="gv-c"><canvas id="${id}" width="128" height="128"${CUR ? ` data-ck="${esc(CUR.key)}" data-ct="${CUR.ti}"` : ''}></canvas><div class="gv-h${cIn ? ' pk' : ''}"${cIn}>${centre}</div></div><div class="gv-r">${uTag(spec.unit)}<ul class="gv-l">${legend}</ul></div></div>` + (chips ? `<div class="gv-p">${chips}</div>` : '')
   }
@@ -3340,8 +3448,8 @@ if(document.readyState==="complete")setTimeout(go,0);else addEventListener("load
       data: { labels: spec.parts.map((x) => x.t[1]), datasets: [{ data: any ? data : [1], backgroundColor: any ? spec.colors : ['#EEF0F3'], borderWidth: 0, spacing: any && data.filter((v) => v > 0).length > 1 ? 2 : 0 }] },
       options: { responsive: false, cutout: '74%', animation: anim ? { duration: 300 } : false,
         // Client, Dec 30: a slice opens the card with the table filtered to it
-        onClick: (e, els) => { const x = els[0] && spec.parts[els[0].index]; if (x && el.dataset.ck) openFiltered(el.dataset.ck, +el.dataset.ct, x.t[0], x.t[1]) },
-        onHover: (e, els) => { el.style.cursor = els.length && el.dataset.ck ? 'pointer' : '' },
+        onClick: (e, els) => { const x = els[0] && spec.parts[els[0].index]; if (x && x.t[0] && el.dataset.ck) setTimeout(() => openFiltered(el.dataset.ck, x.ti != null ? x.ti : +el.dataset.ct, x.t[0], x.t[1])) },
+        onHover: (e, els) => { const x = els[0] && spec.parts[els[0].index]; el.style.cursor = x && x.t[0] && el.dataset.ck ? 'pointer' : '' },
         plugins: { legend: { display: false }, tooltip: { enabled: any, callbacks: { label: (c) => ` ${c.label}: ${c.raw} ${spec.unit}`, footer: () => (el.dataset.ck ? 'Click to see these in the table' : '') } } } }
     }))
   }
